@@ -1,0 +1,63 @@
+name: Deploy to Azure VM
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v3
+
+      - name: Install Node.js
+        uses: actions/setup-node@v3
+        with:
+          node-version: '20.x' # Ensure this matches your Node.js version
+
+      - name: Install Dependencies
+        run: npm install
+
+      - name: Build Application
+        run: npm run build
+
+      - name: Package Application
+        run: zip -r app.zip ./
+
+      - name: Deploy to Azure VM
+        uses: appleboy/scp-action@v0.1.1
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: 22
+          source: 'app.zip'
+          target: '~/app.zip'
+
+      - name: Execute Deployment Script
+        uses: appleboy/ssh-action@v0.1.5
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: 22
+          script: |
+            sudo apt update
+            sudo apt install -y unzip
+
+            # Remove existing app directory if it exists
+            rm -rf ~/app
+
+            # Unzip the uploaded app.zip into ~/app directory
+            unzip -o ~/app.zip/app.zip -d ~/app
+
+            # Navigate into the app directory
+            cd ~/app
+
+            # Install production dependencies
+            npm install --production
+
+            # Start or reload the application using PM2
+            pm2 startOrReload ecosystem.config.js --env production
